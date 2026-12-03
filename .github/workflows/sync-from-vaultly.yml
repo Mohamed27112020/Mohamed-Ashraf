@@ -1,0 +1,51 @@
+name: Sync from Vaultly
+
+# Copies the links marked "show on portfolio" and the published CV from
+# Vaultly into index.html. Reads only what Vaultly's database exposes to the
+# public, using the publishable key; commits only when something changed.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-from-vaultly
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Waits until the repository variables are set.
+    if: vars.VAULTLY_OWNER_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Test the sync script
+        run: node --test scripts/sync_from_vaultly.test.mjs
+
+      - name: Sync
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VAULTLY_OWNER_ID: ${{ vars.VAULTLY_OWNER_ID }}
+        run: node scripts/sync_from_vaultly.mjs index.html
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet; then
+            echo "No changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Sync links and CV from Vaultly"
+          git push
